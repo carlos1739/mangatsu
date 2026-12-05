@@ -920,5 +920,9 @@ def get_manga_cover(manga_id, filename):
             mimetype=content_type,
             headers={'Cache-Control': 'public, max-age=86400'},
         )
+    except requests.exceptions.Timeout:
+        return jsonify({'status': 'error', 'message': 'Pengambilan cover timeout'}), 504
+    except requests.exceptions.RequestException:
+        return jsonify({'status': 'error', 'message': 'Cover tidak dapat diambil dari MangaDex'}), 502
     finally:
         upstream.close()
