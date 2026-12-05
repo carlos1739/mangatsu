@@ -1,6 +1,6 @@
 # Mangatsu on Kubernetes
 
-These manifests deploy the web frontend and API as replicated Deployments, MySQL as a single-replica StatefulSet backed by a persistent volume claim, and Uptime Kuma for HTTP availability monitoring. The primary UAS target is the existing local Docker Desktop Kubernetes cluster. Optional OpenShift course-lab notes are in [`openshift/README.md`](../openshift/README.md).
+These manifests deploy the web frontend and API as replicated Deployments, MySQL as a single-replica StatefulSet backed by a persistent volume claim, and Uptime Kuma for HTTP availability monitoring. The UAS target is the existing local Docker Desktop Kubernetes cluster.
 
 ## Prerequisites
 
