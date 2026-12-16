@@ -3,6 +3,7 @@ kind: PodDisruptionBudget
 metadata:
   name: api
 spec:
+  # This policy selects API Pods; it does not create or manage them.
   minAvailable: 1
   selector:
     matchLabels:
@@ -13,6 +14,7 @@ kind: PodDisruptionBudget
 metadata:
   name: web
 spec:
+  # This policy selects web Pods; Deployment -> ReplicaSet manages their replicas.
   minAvailable: 1
   selector:
     matchLabels:

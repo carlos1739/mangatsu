@@ -36,6 +36,33 @@ kubectl port-forward -n mangatsu service/web 8080:80
 The Nginx frontend proxies `/api` requests to the `api` Service inside the cluster.
 The web container waits for the `api` Service DNS entry before starting Nginx, and its startup probe allows up to five minutes for that dependency to become available. This avoids a crash loop if the cluster DNS is not ready immediately after a node restart.
 
+## Kubernetes resource roles
+
+These are different Kubernetes resources with different responsibilities; they are not four interchangeable names for a container:
+
+| Resource | Mangatsu example | Role |
+| --- | --- | --- |
+| Pod | `web-...`, `api-...`, `db-0` | Runs the application container(s). A Pod is the unit Kubernetes schedules onto a node. |
+| ReplicaSet | Created automatically for `web` and `api` | Maintains the requested number of matching Pods. Kubernetes creates and updates it as part of a Deployment; it is not separately declared in these manifests. |
+| Deployment | `web`, `api` | Manages stateless application replicas through ReplicaSets and supports rolling updates. The web and API each start with two replicas; their HPA can adjust that count. |
+| StatefulSet | `db` | Manages stateful database Pods with stable identities and persistent storage. Mangatsu uses one MySQL replica, `db-0`, backed by the `mysql-data` PVC. |
+
+The ownership flow is **Deployment -> ReplicaSet -> Pods** for web and API. For MySQL it is **StatefulSet -> Pod `db-0`**; a StatefulSet does not create a ReplicaSet. In each Deployment or StatefulSet manifest, `spec.template` describes the Pod that its controller creates. It is a Pod template, not a separately managed Pod.
+
+The PodDisruptionBudget in `06-pdb.yaml` is a separate availability policy. It selects web and API Pods by the `app` label and requires at least one matching Pod to remain available during supported voluntary disruptions. It does not create Pods, ReplicaSets, Deployments, or StatefulSets.
+
+To show and distinguish the actual resources in a demo:
+
+```powershell
+kubectl get deployments -n mangatsu
+kubectl get replicasets -n mangatsu
+kubectl get statefulsets -n mangatsu
+kubectl get pods -n mangatsu -o wide
+kubectl describe pod db-0 -n mangatsu
+```
+
+In the report or diagram, label each controller separately and draw the ownership relationships above. Show a Deployment's ReplicaSet and Pods beneath it, and show the database StatefulSet and its Pod separately. Do not draw a ReplicaSet beneath the StatefulSet.
+
 ## HPA metrics
 
 The HPA resources require the Kubernetes Metrics API. If `kubectl top nodes` reports that the Metrics API is unavailable, install Metrics Server and allow it to use the local cluster's kubelet certificates:
@@ -78,6 +105,43 @@ Create the initial admin account in the UI, then add HTTP monitors for:
 - API health: `http://api:5000/api/health`
 
 These service names resolve inside the `mangatsu` namespace. The Uptime Kuma database is persisted on its PVC. `kubectl top pods -n mangatsu` and the HPA view show CPU usage and replica counts.
+
+## Monitoring with Prometheus and Grafana
+
+Install Helm, then install the `kube-prometheus-stack` chart and load the repository's Grafana dashboard ConfigMap:
+
+```powershell
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm repo update
+helm upgrade --install monitoring prometheus-community/kube-prometheus-stack -n monitoring --create-namespace -f monitoring\kube-prometheus-stack-values.yaml
+kubectl apply -f monitoring\grafana-dashboard-mangatsu.yaml
+kubectl get pods -n monitoring
+```
+
+Wait until the Grafana and Prometheus Pods are ready. Forward Grafana's Service and open `http://localhost:3000`:
+
+```powershell
+kubectl port-forward -n monitoring service/monitoring-grafana 3000:80
+```
+
+The chart creates the Grafana admin Secret named `monitoring-grafana`. Read its password locally without saving it in the repository:
+
+```powershell
+$encodedPassword = kubectl get secret monitoring-grafana -n monitoring -o jsonpath="{.data.admin-password}"
+[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($encodedPassword))
+```
+
+The `Mangatsu - Kubernetes` dashboard is discovered from the labeled ConfigMap. It includes ready Pod count, per-Pod CPU and memory, HPA current and desired replicas, API CPU usage as a percentage of its requested CPU (with the 70% HPA target), and container restarts. Allow Prometheus a few minutes to collect metrics before capturing screenshots.
+
+For the HPA evidence, start the bounded load Job, view the dashboard over the last 15 minutes, and wait for the API replica count to rise. Capture the dashboard for the report, then remove the Job:
+
+```powershell
+kubectl apply -n mangatsu -f scripts\hpa-load-test.yaml
+kubectl get hpa -n mangatsu -w
+kubectl delete job hpa-load-test -n mangatsu
+```
+
+Use the dashboard overview for the Grafana dashboard figure and a view showing the API CPU graph together with HPA replicas for the HPA monitoring figure. The load Job runs for 90 seconds; stop the `kubectl get hpa -w` watch with `Ctrl+C` after observing the scale-up.
 
 ## Update images
 
