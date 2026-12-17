@@ -8,6 +8,7 @@ import 'package:project_manga/screens/catalog/manga_detail.dart';
 import 'package:project_manga/screens/auth/login.dart';
 import 'package:project_manga/screens/auth/user/user_session.dart';
 import 'package:project_manga/screens/home/home.dart';
+import 'package:project_manga/services/api_service.dart';
 import 'package:project_manga/services/appearance_controller.dart';
 import 'package:project_manga/services/favorite_service.dart';
 
@@ -25,11 +26,20 @@ class _ProfilState extends State<Profil> {
   bool _favoritesLoading = false;
   String? _favoritesError;
   List<Manga> _favorites = [];
+  Future<Map<String, dynamic>>? _readingSummaryFuture;
 
   @override
   void initState() {
     super.initState();
-    if (UserSession.isLoggedIn) _loadFavorites();
+    if (UserSession.isLoggedIn) {
+      _loadFavorites();
+      _readingSummaryFuture = ApiService.getReadingSummary();
+    }
+  }
+
+  void _reloadReadingSummary() {
+    if (!UserSession.isLoggedIn) return;
+    setState(() => _readingSummaryFuture = ApiService.getReadingSummary());
   }
 
   Future<void> _loadFavorites() async {
@@ -229,6 +239,8 @@ class _ProfilState extends State<Profil> {
                       foreground: foreground,
                     ),
                     const SizedBox(height: 28),
+                    _buildReadingSummary(surface, foreground),
+                    const SizedBox(height: 28),
                     Row(
                       children: [
                         Icon(Icons.favorite_rounded, color: Colors.redAccent),
@@ -295,6 +307,286 @@ class _ProfilState extends State<Profil> {
         );
       },
     );
+  }
+
+  Widget _buildReadingSummary(Color surface, Color foreground) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: const Color(0xff9b5de5).withValues(alpha: .2),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.auto_stories_rounded, color: Color(0xff9b5de5)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Progres Membaca',
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Muat ulang progres',
+                onPressed: _reloadReadingSummary,
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          FutureBuilder<Map<String, dynamic>>(
+            future: _readingSummaryFuture,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              if (snapshot.hasError) {
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Progres membaca gagal dimuat.',
+                        style: TextStyle(color: foreground),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _reloadReadingSummary,
+                      child: const Text('Coba lagi'),
+                    ),
+                  ],
+                );
+              }
+
+              final summary = snapshot.data ?? const <String, dynamic>{};
+              final rawProgress = summary['recent_progress'];
+              final recentProgress =
+                  rawProgress is List
+                      ? rawProgress
+                          .whereType<Map<String, dynamic>>()
+                          .map(Manga.fromApiJson)
+                          .take(4)
+                          .toList()
+                      : <Manga>[];
+              final rawStatusCounts = summary['status_counts'];
+              final statusCounts =
+                  rawStatusCounts is Map<String, dynamic>
+                      ? rawStatusCounts
+                      : const <String, dynamic>{};
+              final seriesCount = _summaryCount(summary['series_count']);
+              final chaptersRead = _summaryCount(
+                summary['total_chapters_read'],
+              );
+              final currentlyReading = _summaryCount(statusCounts['reading']);
+
+              if (recentProgress.isEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 18),
+                  child: Center(
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.menu_book_outlined,
+                          size: 34,
+                          color: foreground.withValues(alpha: .55),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Belum ada progres membaca',
+                          style: TextStyle(
+                            color: foreground,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Manga yang mulai kamu baca akan muncul di sini.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: foreground.withValues(alpha: .6),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+
+              return Column(
+                children: [
+                  Row(
+                    children: [
+                      _readingStat('$seriesCount', 'Manga', foreground),
+                      const SizedBox(width: 8),
+                      _readingStat(
+                        '$chaptersRead',
+                        'Chapter selesai',
+                        foreground,
+                      ),
+                      const SizedBox(width: 8),
+                      _readingStat(
+                        '$currentlyReading',
+                        'Sedang dibaca',
+                        foreground,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  for (final manga in recentProgress)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _readingProgressTile(manga, surface, foreground),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  int _summaryCount(Object? value) =>
+      value is num ? value.toInt() : int.tryParse(value?.toString() ?? '') ?? 0;
+
+  Widget _readingStat(String value, String label, Color foreground) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 10),
+        decoration: BoxDecoration(
+          color: foreground.withValues(alpha: .04),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              value,
+              style: TextStyle(
+                color: foreground,
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: foreground.withValues(alpha: .62),
+                fontSize: 10,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _readingProgressTile(Manga manga, Color surface, Color foreground) {
+    final percent = manga.progressPercent.clamp(0, 100);
+    final chapter = manga.lastChapterNumber;
+    return Material(
+      color: foreground.withValues(alpha: .04),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: () => _openReadingManga(manga),
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(9),
+                child:
+                    manga.cardImageUrl.isEmpty
+                        ? Container(
+                          width: 48,
+                          height: 62,
+                          color: surface,
+                          child: const Icon(Icons.menu_book_rounded),
+                        )
+                        : Image.network(
+                          manga.cardImageUrl,
+                          width: 48,
+                          height: 62,
+                          fit: BoxFit.cover,
+                          errorBuilder:
+                              (_, _, _) => Container(
+                                width: 48,
+                                height: 62,
+                                color: surface,
+                                child: const Icon(Icons.menu_book_rounded),
+                              ),
+                        ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      manga.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: foreground,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(5),
+                      child: LinearProgressIndicator(
+                        value: percent / 100,
+                        minHeight: 6,
+                        backgroundColor: foreground.withValues(alpha: .1),
+                        color: const Color(0xff9b5de5),
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      chapter == null
+                          ? 'Progres $percent%'
+                          : 'Chapter $chapter · Progres $percent%',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: foreground.withValues(alpha: .62),
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.chevron_right_rounded, color: Color(0xff9b5de5)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openReadingManga(Manga manga) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(builder: (_) => MangaDetail(manga: manga)),
+    );
+    if (mounted) _reloadReadingSummary();
   }
 
   Widget _buildFavorites(Color surface, Color foreground) {
