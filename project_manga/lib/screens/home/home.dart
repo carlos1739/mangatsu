@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:project_manga/services/appearance_controller.dart';
 import 'package:project_manga/screens/catalog/by_title.dart';
 import 'package:project_manga/screens/catalog/manga_detail.dart';
+import 'package:project_manga/screens/library/library.dart';
 import 'package:project_manga/models/manga.dart';
 import 'package:project_manga/screens/profile/profile.dart';
 import 'package:project_manga/services/api_service.dart';
@@ -258,6 +259,18 @@ abstract class _HomeStateBase extends State<Beranda> {
   }
 
   void _reloadLibrary() {
+    setState(() {
+      _bookmarksFuture = ApiService.getBookmarks();
+      _readingSummaryFuture = ApiService.getReadingSummary();
+    });
+  }
+
+  Future<void> _openFullLibrary() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const RakBukuPage()),
+    );
+    if (!mounted) return;
     setState(() {
       _bookmarksFuture = ApiService.getBookmarks();
       _readingSummaryFuture = ApiService.getReadingSummary();
@@ -716,6 +729,7 @@ abstract class _HomeStateBase extends State<Beranda> {
                       }
 
                       final bookmarks = snapshot.data ?? <Manga>[];
+                      final visibleBookmarks = bookmarks.take(5).toList();
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -747,16 +761,16 @@ abstract class _HomeStateBase extends State<Beranda> {
                               'Belum ada manga yang ditandai.',
                               style: TextStyle(color: _textColor),
                             )
-                          else
+                          else ...[
                             SizedBox(
                               height: 210,
                               child: ListView.separated(
                                 scrollDirection: Axis.horizontal,
-                                itemCount: bookmarks.length,
+                                itemCount: visibleBookmarks.length,
                                 separatorBuilder:
                                     (_, __) => const SizedBox(width: 12),
                                 itemBuilder: (context, index) {
-                                  final manga = bookmarks[index];
+                                  final manga = visibleBookmarks[index];
                                   return SizedBox(
                                     width: 130,
                                     child: InkWell(
@@ -832,6 +846,17 @@ abstract class _HomeStateBase extends State<Beranda> {
                                 },
                               ),
                             ),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                onPressed: _openFullLibrary,
+                                icon: const Icon(Icons.arrow_forward_rounded),
+                                label: Text(
+                                  'Lihat semua (${bookmarks.length})',
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       );
                     },
